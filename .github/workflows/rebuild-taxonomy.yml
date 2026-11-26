@@ -1,0 +1,61 @@
+name: Rebuild GOV.UK taxonomy
+
+# Run by hand from the Actions tab: Actions > Rebuild GOV.UK taxonomy > Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Save the result to the taxonomy/ folder in this repo (only if it changed)"
+        type: boolean
+        default: true
+      force:
+        description: "Publish even if the taxon count drops by more than 10 percent"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rebuild-taxonomy
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Rebuild the taxonomy
+        id: build
+        run: |
+          ARGS=""
+          if [ "${{ inputs.force }}" = "true" ]; then ARGS="--force"; fi
+          python scripts/rebuild_taxonomy.py $ARGS
+
+      - name: Keep the files from this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: govuk-taxonomy-${{ github.run_number }}
+          path: output/
+          retention-days: 90
+
+      - name: Save to the repo
+        if: ${{ inputs.commit && steps.build.outputs.changed == 'true' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add taxonomy/
+          git commit -m "Rebuild taxonomy (${{ steps.build.outputs.taxon_count }} taxons)"
+          git push
